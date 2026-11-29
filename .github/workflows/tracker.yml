@@ -1,0 +1,41 @@
+name: Gold Price Tracker Bot
+
+on:
+  schedule:
+    # Monday to Friday, every 15 minutes between 9 AM and 5.45 PM (local time)
+    - cron: '*/15 6-14 * * 1-5'
+  workflow_dispatch: # Allows manual triggering of the workflow
+
+# state.json will be updated by the bot, so we need write permissions to commit changes
+permissions:
+  contents: write
+
+jobs:
+  run-bot:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run Gold Tracker Bot
+        env:
+          CURE_API_URL: ${{ secrets.CURE_API_URL }}
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python BOT.py
+
+      - name: Save State File
+        run: |
+          git config --local user.email "github-actions[bot]@users.noreply.github.com"
+          git config --local user.name "github-actions[bot]"
+          git add state.json
+          git diff --quiet && git diff --staged --quiet || (git commit -m "chore: update state.json [skip ci]" && git push)
