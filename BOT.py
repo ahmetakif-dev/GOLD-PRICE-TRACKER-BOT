@@ -23,21 +23,17 @@ LIMIT = 100
 TR_TIMEZONE = timezone(timedelta(hours=3))  # Turkey Time Zone (UTC+3) - GitHub servers use UTC
 
 def statement():
-  if os.path.exists(STATE_DOCUMENT):
-    with open(STATE_DOCUMENT, "r", encoding="utf-8") as f:
-      return json.load(f)
-  return {"Date": "", "Open": None, "Notification": False}
+    if os.path.exists(STATE_DOCUMENT):
+        with open(STATE_DOCUMENT, "r", encoding="utf-8") as f:
+            return json.load(f)
+    return {"Date": "", "Open": None, "Last_Alert_Price": None}
 
 def save_statement(state):
-  with open(STATE_DOCUMENT, "w", encoding="utf-8") as f:
-    json.dump(state, f, indent=2, ensure_ascii=False)
+    with open(STATE_DOCUMENT, "w", encoding="utf-8") as f:
+        json.dump(state, f, indent=2, ensure_ascii=False)
 
-
-def deviation(current_price, open_price):
-    deviation_amount = abs(current_price - open_price)
-    if deviation_amount >= LIMIT:
-        return True
-    return False
+def deviation(current_price, reference_price):
+    return abs(current_price - reference_price) >= LIMIT
 
 def main():
     now = datetime.now(TR_TIMEZONE)
@@ -54,32 +50,40 @@ def main():
         return
 
     state = statement()
-    if state["Date"] != today_str or state["Open"] is None:
+    if state.get("Date") != today_str or state.get("Open") is None:
         state["Date"] = today_str
         state["Open"] = current_price
-        state["Notification"] = False
+        state["Last_Alert_Price"] = current_price
         save_statement(state)
-    
 
-        send_telegram_message(f"<b>MARKET OPENED ({now.strftime('%H:%M')})</b>\n"
-                          f"OPENING PRICE: {state['Open']}\n"
-                          f"LIMIT: {LIMIT}\n"
+        send_telegram_message(
+            f"<b>MARKET OPENED ({now.strftime('%H:%M')})</b>\n"
+            f"OPENING PRICE: {state['Open']}\n"
+            f"LIMIT: {LIMIT}\n"
         )
         print(f"[{now.strftime('%H:%M')}] OPENING PRICE: {state['Open']}")
         return
 
     open_price = state["Open"]
-    print(f"[{now.strftime('%H:%M')}] OPENING PRICE: {open_price} | CURRENT PRICE: {current_price}")
+    # Eski state.json dosyasıyla uyumluluk için Last_Alert_Price yoksa open_price al
+    last_alert_price = state.get("Last_Alert_Price", open_price)
+    print(f"[{now.strftime('%H:%M')}] OPEN: {open_price} | REF: {last_alert_price} | CURRENT: {current_price}")
 
-    if deviation(current_price, open_price) and not state["Notification"]:
-       direction = "UP" if current_price > open_price else "DOWN"
-       send_telegram_message(f"<b>PRICE DEVIATION ALERT ({direction})</b>\n"
-                            f"OPENING PRICE: {open_price}\n"
-                            f"CURRENT PRICE: {current_price} | <b>{now.strftime('%H:%M')}</b>\n"
-                            f"DEVIATION: {abs(current_price - open_price):.2f}\n"
-       )
-       state["Notification"] = True
-       save_statement(state)
+    if deviation(current_price, last_alert_price):
+        direction = "UP" if current_price > last_alert_price else "DOWN"
+        step_diff = current_price - last_alert_price
+        total_diff = current_price - open_price
+
+        send_telegram_message(
+            f"<b>PRICE DEVIATION ALERT ({direction})</b>\n"
+            f"OPENING PRICE: {open_price}\n"
+            f"PREVIOUS REF: {last_alert_price}\n"
+            f"CURRENT PRICE: {current_price} | <b>{now.strftime('%H:%M')}</b>\n"
+            f"STEP CHANGE: {step_diff:+.2f} TL\n"
+            f"TOTAL FROM OPEN: {total_diff:+.2f} TL\n"
+        )
+        state["Last_Alert_Price"] = current_price
+        save_statement(state)
 
 if __name__ == "__main__":
     main()
